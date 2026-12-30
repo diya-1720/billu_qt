@@ -1,10 +1,22 @@
-import { BrainCircuit, MessageSquareQuote, TrendingUp } from 'lucide-react'
+import { useState } from 'react'
+import {
+  BrainCircuit,
+  Check,
+  Copy,
+  Eye,
+  MessageSquareQuote,
+  ShieldAlert,
+  TrendingUp,
+} from 'lucide-react'
+import { tokenizeWithXRay } from '../utils/hinglishEngine'
 
-function VelocitySparkChart({ series }) {
+function InteractiveVelocityChart({ series }) {
+  const [hoverIdx, setHoverIdx] = useState(null)
+
   const width = 520
-  const height = 165
-  const padX = 32
-  const padY = 20
+  const height = 185
+  const padX = 34
+  const padY = 24
 
   const maxVal = Math.max(
     ...series.map((d) => Math.max(d.count, d.baseline)),
@@ -29,6 +41,8 @@ function VelocitySparkChart({ series }) {
   const actualPath = toPath(actualPoints, 0, 'count')
   const forecastPath = toPath(forecastPoints, forecastStartIdx, 'count')
 
+  const hovered = hoverIdx !== null ? series[hoverIdx] : null
+
   return (
     <div className="chart-box">
       <div
@@ -37,6 +51,8 @@ function VelocitySparkChart({ series }) {
           justifyContent: 'space-between',
           alignItems: 'center',
           marginBottom: 8,
+          gap: 8,
+          flexWrap: 'wrap',
           fontSize: '0.76rem',
           color: 'var(--text-secondary)',
         }}
@@ -45,16 +61,22 @@ function VelocitySparkChart({ series }) {
           <TrendingUp size={14} color="var(--accent)" />
           Hourly Mention Velocity vs. Baseline
         </span>
-        <span className="mono" style={{ fontSize: '0.72rem' }}>
-          Solid: Actual · Dashed: Forecast · Gray: Baseline
-        </span>
+        {hovered ? (
+          <span className="mono" style={{ color: 'var(--accent)', fontSize: '0.74rem' }}>
+            {hovered.hour} · Actual: {hovered.count} · Baseline: {hovered.baseline} · Z={hovered.z ?? '—'}σ
+          </span>
+        ) : (
+          <span className="mono" style={{ fontSize: '0.71rem' }}>
+            Hover chart to inspect · Solid: Actual · Dashed: Forecast
+          </span>
+        )}
       </div>
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
         style={{ width: '100%', height: 'auto', display: 'block' }}
+        onMouseLeave={() => setHoverIdx(null)}
       >
-        {/* Horizontal grid lines */}
         {[0.25, 0.5, 0.75, 1].map((step) => {
           const y = height - padY - step * (height - padY * 2)
           return (
@@ -70,88 +92,173 @@ function VelocitySparkChart({ series }) {
           )
         })}
 
-        {/* Baseline */}
-        <path
-          d={baselinePath}
-          fill="none"
-          stroke="#64748b"
-          strokeWidth="1.8"
-          strokeDasharray="4 4"
-        />
+        <path d={baselinePath} fill="none" stroke="#9ca3af" strokeWidth="1.8" strokeDasharray="4 4" />
+        <path d={actualPath} fill="none" stroke="#0d7a6f" strokeWidth="2.6" strokeLinecap="round" />
 
-        {/* Actual volume */}
-        <path
-          d={actualPath}
-          fill="none"
-          stroke="#38bdf8"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-        />
-
-        {/* Short-term forecast */}
         {forecastPoints.length > 1 && (
-          <path
-            d={forecastPath}
-            fill="none"
-            stroke="#a78bfa"
-            strokeWidth="2.4"
-            strokeDasharray="5 4"
+          <path d={forecastPath} fill="none" stroke="#4338ca" strokeWidth="2.4" strokeDasharray="5 4" />
+        )}
+
+        {/* Vertical Crosshair on Hover */}
+        {hoverIdx !== null && (
+          <line
+            x1={getX(hoverIdx)}
+            y1={padY / 2}
+            x2={getX(hoverIdx)}
+            y2={height - padY}
+            stroke="rgba(13, 122, 111, 0.45)"
+            strokeWidth="1.3"
           />
         )}
 
-        {/* Data points & time labels */}
-        {series.map((d, i) => (
-          <g key={d.hour}>
-            <circle
-              cx={getX(i)}
-              cy={getY(d.count)}
-              r={d.forecast ? 3.5 : 4}
-              fill={d.forecast ? '#a78bfa' : '#38bdf8'}
-            />
-            <text
-              x={getX(i)}
-              y={height - 4}
-              textAnchor="middle"
-              fill="#64748b"
-              fontSize="10"
-              fontFamily="JetBrains Mono, monospace"
-            >
-              {d.hour}
-            </text>
-          </g>
-        ))}
+        {series.map((d, i) => {
+          const cx = getX(i)
+          const cy = getY(d.count)
+          const isHovered = hoverIdx === i
+          return (
+            <g key={d.hour} onMouseEnter={() => setHoverIdx(i)} style={{ cursor: 'crosshair' }}>
+              {/* Invisible wide hit target for easy hover on touch/desktop */}
+              <rect
+                x={cx - 18}
+                y={0}
+                width={36}
+                height={height}
+                fill="transparent"
+              />
+              {d.onset && (
+                <>
+                  <circle cx={cx} cy={cy} r={9} fill="rgba(200, 30, 30, 0.14)" stroke="#c81e1e" strokeWidth="1.5" />
+                  <text x={cx} y={Math.max(12, cy - 13)} textAnchor="middle" fill="#c81e1e" fontSize="8.5" fontWeight="700">
+                    ONSET
+                  </text>
+                </>
+              )}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={isHovered ? 6 : d.forecast ? 3.5 : 4.2}
+                fill={d.forecast ? '#4338ca' : '#0d7a6f'}
+              />
+              <text
+                x={cx}
+                y={height - 5}
+                textAnchor="middle"
+                fill={isHovered ? '#14171a' : '#6b7280'}
+                fontSize="10"
+                fontFamily="JetBrains Mono, monospace"
+              >
+                {d.hour}
+              </text>
+            </g>
+          )
+        })}
       </svg>
     </div>
   )
 }
 
+function XRayText({ text, enabled }) {
+  if (!enabled) return <>{text}</>
+  const segments = tokenizeWithXRay(text)
+  return (
+    <>
+      {segments.map((seg) => {
+        if (seg.type === 'hinglish' || seg.type === 'hinglish-urgent') {
+          return (
+            <span
+              key={seg.id}
+              className={seg.type === 'hinglish-urgent' ? 'xray-urgent' : 'xray-hinglish'}
+              title={`Normalized: ${seg.normalized}`}
+            >
+              {seg.raw}
+            </span>
+          )
+        }
+        if (seg.type === 'urgent') {
+          return (
+            <span key={seg.id} className="xray-urgent">
+              {seg.raw}
+            </span>
+          )
+        }
+        return <span key={seg.id}>{seg.raw}</span>
+      })}
+    </>
+  )
+}
+
 export default function ClusterDetailPanel({ cluster }) {
+  const [xrayMode, setXrayMode] = useState(true)
+  const [copied, setCopied] = useState(false)
+
   if (!cluster) {
     return (
       <div className="card">
-        <p style={{ color: 'var(--text-secondary)' }}>
-          Select an issue cluster on the left to inspect its data science breakdown and evidence posts.
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+          Select an issue cluster on the left to inspect its statistical breakdown and evidence posts.
         </p>
       </div>
     )
   }
 
+  const handleCopy = async () => {
+    const summary = `[Pulse Alert] ${cluster.title} (${cluster.severity.toUpperCase()}, Z=${cluster.zScore}σ, +${cluster.velocityPct}%)\nWhy: ${cluster.whyTrending}\nAction: ${cluster.recommendedAction || 'Investigate immediately'}`
+    try {
+      await navigator.clipboard.writeText(summary)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1800)
+    } catch {
+      // Clipboard may be blocked in non-HTTPS contexts; ignore silently
+    }
+  }
+
   return (
-    <section className="card detail-stack" aria-label="Selected Cluster Inspector">
-      <div>
-        <div className="badge-row" style={{ marginBottom: 8 }}>
-          <span className={`badge ${cluster.severity}`}>
-            {cluster.severity.toUpperCase()} PRIORITY
-          </span>
-          <span className="badge purple">{cluster.forecastNext6h}</span>
+    <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 15 }} aria-label="Cluster Inspector">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+        <div>
+          <div className="badge-row" style={{ marginBottom: 8 }}>
+            <span className={`badge ${cluster.severity}`}>
+              {cluster.severity.toUpperCase()} PRIORITY
+            </span>
+            <span className="badge emerging">{cluster.forecastNext6h}</span>
+            {cluster.onsetHour && (
+              <span className="badge neutral mono">Onset {cluster.onsetHour}</span>
+            )}
+          </div>
+          <h2 style={{ fontSize: '1.12rem', fontWeight: 700 }}>{cluster.title}</h2>
         </div>
-        <h2 style={{ fontSize: '1.15rem', fontWeight: 700 }}>{cluster.title}</h2>
-        <p style={{ marginTop: 6, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-          {cluster.whyTrending}
-        </p>
+
+        <button type="button" className="btn btn-ghost btn-sm" onClick={handleCopy}>
+          {copied ? <Check size={13} color="var(--success)" /> : <Copy size={13} />}
+          {copied ? 'Copied!' : 'Copy Brief'}
+        </button>
       </div>
 
-      {/* Model Explainability Strip (defends your DS work to judges!) */}
+      <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+        {cluster.whyTrending}
+      </p>
+
+      {cluster.recommendedAction && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 8,
+            padding: '10px 12px',
+            borderRadius: 8,
+            background: 'rgba(56, 189, 248, 0.08)',
+            border: '1px solid rgba(56, 189, 248, 0.25)',
+            fontSize: '0.81rem',
+          }}
+        >
+          <ShieldAlert size={15} color="var(--accent)" style={{ flexShrink: 0, marginTop: 2 }} />
+          <span>
+            <strong>Recommended Action:</strong> {cluster.recommendedAction}
+          </span>
+        </div>
+      )}
+
+      {/* Model Explainability Strip */}
       <div className="explain-grid">
         <div className="explain-box">
           <div className="explain-label">Anomaly Z-Score</div>
@@ -164,14 +271,14 @@ export default function ClusterDetailPanel({ cluster }) {
           <div className="explain-val">{cluster.primaryEmotion}</div>
         </div>
         <div className="explain-box">
-          <div className="explain-label">6h Forecast</div>
-          <div className="explain-val" style={{ color: 'var(--purple)' }}>
-            {cluster.forecastNext6h}
+          <div className="explain-label">Mentions / Velocity</div>
+          <div className="explain-val mono" style={{ color: 'var(--success)' }}>
+            {cluster.mentionCount} (+{cluster.velocityPct}%)
           </div>
         </div>
       </div>
 
-      <VelocitySparkChart series={cluster.hourlySeries} />
+      <InteractiveVelocityChart series={cluster.hourlySeries} />
 
       <div>
         <div
@@ -179,7 +286,7 @@ export default function ClusterDetailPanel({ cluster }) {
             display: 'flex',
             alignItems: 'center',
             gap: 6,
-            fontSize: '0.82rem',
+            fontSize: '0.8rem',
             fontWeight: 600,
             marginBottom: 8,
             color: 'var(--text-secondary)',
@@ -202,16 +309,37 @@ export default function ClusterDetailPanel({ cluster }) {
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 6,
-            fontSize: '0.82rem',
-            fontWeight: 600,
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
             marginBottom: 10,
-            color: 'var(--text-secondary)',
           }}
         >
-          <MessageSquareQuote size={15} color="var(--accent)" />
-          Evidence Signals (Raw Multilingual / Hinglish Posts)
+          <span
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <MessageSquareQuote size={15} color="var(--accent)" />
+            Evidence Signals
+          </span>
+
+          <button
+            type="button"
+            className={`pill-btn ${xrayMode ? 'active' : ''}`}
+            onClick={() => setXrayMode((v) => !v)}
+            title="Highlight Hinglish & urgency tokens detected by Pulse NLP"
+          >
+            <Eye size={11} style={{ marginRight: 4, verticalAlign: '-1px' }} />
+            NLP X-Ray: {xrayMode ? 'ON' : 'OFF'}
+          </button>
         </div>
+
         <div className="post-list">
           {cluster.posts.map((post) => (
             <article key={post.id} className="post-item">
@@ -223,7 +351,9 @@ export default function ClusterDetailPanel({ cluster }) {
                   {post.emotion} · {post.time}
                 </span>
               </div>
-              <p className="post-text">{post.text}</p>
+              <p style={{ fontSize: '0.84rem', lineHeight: 1.55 }}>
+                <XRayText text={post.text} enabled={xrayMode} />
+              </p>
             </article>
           ))}
         </div>
